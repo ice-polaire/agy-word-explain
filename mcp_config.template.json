@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "word-explain": {
+      "command": "{{PYTHON_EXE}}",
+      "args": ["{{RUN_MCP_SERVER_PY}}"]
+    }
+  }
+}

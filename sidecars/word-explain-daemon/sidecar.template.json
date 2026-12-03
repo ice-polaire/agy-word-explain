@@ -1,0 +1,7 @@
+{
+  "command": "{{PYTHONW_EXE}}",
+  "args": ["{{RUN_SIDECAR_PY}}"],
+  "restart_policy": "always",
+  "display_name": "AGY 划词解释后台服务",
+  "description": "监听 Windows 全局划词与快捷键，弹出悬浮工具条并调用 Antigravity 桌面端解释选中内容。"
+}

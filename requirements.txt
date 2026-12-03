@@ -1,0 +1,6 @@
+PySide6>=6.7
+pywin32>=306
+comtypes>=1.4
+markdown>=3.6
+Pygments>=2.18
+pytest>=8.0

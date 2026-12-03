@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="agyBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1677FF"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer safe margin (~10%): rect starts at 13, size 102 -->
+  <rect x="13" y="13" width="102" height="102" rx="24" fill="url(#agyBg)"/>
+  <!-- Selection highlight bar -->
+  <rect x="29" y="34" width="50" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.32"/>
+  <rect x="29" y="54" width="68" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.92"/>
+  <rect x="29" y="72" width="46" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.72"/>
+  <!-- Sparkle / AI badge -->
+  <path d="M88 74 L92 84 L102 88 L92 92 L88 102 L84 92 L74 88 L84 84 Z" fill="#FFD666"/>
+  <!-- Cursor I-beam -->
+  <path d="M83 28 H93 M88 28 V48 M83 48 H93" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+</svg>
