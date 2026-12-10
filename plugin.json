@@ -2,7 +2,7 @@
   "name": "agy-word-explain",
   "displayName": "AGY 划词解释",
   "description": "Windows 全局划词解释插件，启动 Antigravity 桌面端自动运行，支持悬浮工具条、解释、翻译、总结、代码解析与多轮追问。",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "帮我在划词解释里新增一个“英文学术润色”快捷按钮",
