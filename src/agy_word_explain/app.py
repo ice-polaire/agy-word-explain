@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import os
 import threading
-import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, Qt, QThread, Signal
@@ -120,7 +119,6 @@ class WordExplainApp(QObject):
         self._last_action: ActionItem | None = None
         self._last_point = QPoint(400, 300)
         self._settings_dialog: SettingsDialog | None = None
-        self._settings_closed_at: float = 0.0
         self._session_conv_ids: set[str] = set()
         self._kept_conv_ids: set[str] = set()
 
@@ -192,23 +190,9 @@ class WordExplainApp(QObject):
         self._outside_click_signal.emit(x, y)
 
     def _handle_outside_click(self, _x: int, _y: int) -> None:
-        if self._settings_dialog is not None and self._settings_dialog.isVisible():
-            return
-        if (time.monotonic() - self._settings_closed_at) < 0.4:
-            return
-        if QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() is not None:
-            return
-        if self._popup.is_dropdown_recently_active(0.4):
-            return
-
-        pos = QCursor.pos()
-        if self._toolbar.isVisible() and not self._toolbar.frameGeometry().contains(pos):
+        if self._toolbar.isVisible():
             self._toolbar.hide()
-        if (
-            self._popup.isVisible()
-            and not self._popup.is_pinned
-            and not self._popup.frameGeometry().contains(pos)
-        ):
+        if self._popup.isVisible() and not self._popup.is_pinned:
             self._popup.close_popup()
 
     def _handle_selection_gesture(
@@ -492,14 +476,10 @@ class WordExplainApp(QObject):
             log_dir=self._log_dir,
         )
         dlg.config_saved.connect(self._on_config_saved)
-        dlg.finished.connect(self._on_settings_finished)
         self._settings_dialog = dlg
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
-
-    def _on_settings_finished(self, _result: int) -> None:
-        self._settings_closed_at = time.monotonic()
 
     def _on_config_saved(self, new_cfg: AppConfig) -> None:
         old_hotkey = self._config.hotkey

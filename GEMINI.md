@@ -8,7 +8,6 @@
 
 ## 2. PySide6 UI & Qt6 `QTextDocument` Constraints
 - Never use `QGraphicsDropShadowEffect` on frameless transparent popups or 60fps animated `QProgressBar` (use native `QPainter` soft shadows and lightweight timer text updates instead).
-- Preserve popup/toolbar visibility across Settings opening (`⚙`), model dropdown interaction, and brief focus transitions using grace windows + `frameGeometry()` hit testing.
 - In `math_render.py` / `markdown_render.py`:
   - Never wrap a `<table>` inside a styled `<div>` for `QTextDocument` (Qt injects an empty `<p><br /></p>` above the table); use `<table width="100%">` directly as the display math card.
   - Every inner layout `<table>` and `<td>` inside math HTML must carry explicit inline `border: none; margin: 0; width: auto;` so global Markdown table borders do not leak into stacked fractions or matrices.

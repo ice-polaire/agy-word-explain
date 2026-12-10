@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent, QPainter
 from PySide6.QtWidgets import (
@@ -37,27 +35,6 @@ THINKING_PILLS: tuple[tuple[str, str], ...] = (
     ("high", "高"),
     ("extra", "极"),
 )
-
-
-class _ModelComboBox(QComboBox):
-    """QComboBox tracking dropdown open state so choosing an item doesn't dismiss the popup."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._popup_open = False
-        self._popup_closed_at = 0.0
-
-    def showPopup(self) -> None:  # noqa: N802
-        self._popup_open = True
-        super().showPopup()
-
-    def hidePopup(self) -> None:  # noqa: N802
-        super().hidePopup()
-        self._popup_open = False
-        self._popup_closed_at = time.monotonic()
-
-    def is_recently_active(self, grace_s: float = 0.4) -> bool:
-        return self._popup_open or (time.monotonic() - self._popup_closed_at) < grace_s
 
 
 class ExplanationPopup(QWidget):
@@ -132,7 +109,7 @@ class ExplanationPopup(QWidget):
         h_layout.addWidget(self._title_badge)
         h_layout.addStretch(1)
 
-        self._model_combo = _ModelComboBox(self._header)
+        self._model_combo = QComboBox(self._header)
         self._model_combo.setObjectName("ModelCombo")
         self._model_combo.setToolTip("选择模型")
         self._model_combo.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -168,7 +145,7 @@ class ExplanationPopup(QWidget):
         self._pin_btn = QPushButton("📌", self._header)
         self._pin_btn.setObjectName("HeaderToolBtn")
         self._pin_btn.setCheckable(True)
-        self._pin_btn.setToolTip("固定窗口（点击其他位置时不关闭）")
+        self._pin_btn.setToolTip("置顶窗口（不随失焦关闭）")
         self._pin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._pin_btn.toggled.connect(self._on_pin_toggled)
         h_layout.addWidget(self._pin_btn)
@@ -434,10 +411,6 @@ class ExplanationPopup(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
-
-    def is_dropdown_recently_active(self, grace_s: float = 0.4) -> bool:
-        """Return True while the model dropdown is open or just closed."""
-        return self._model_combo.is_recently_active(grace_s)
 
     def close_popup(self) -> None:
         self._loading_timer.stop()

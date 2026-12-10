@@ -166,6 +166,7 @@ class FloatingToolbar(QWidget):
         self.copy_triggered.emit()
 
     def _on_settings_clicked(self) -> None:
+        self.hide()
         self.settings_triggered.emit()
 
     def show_near(self, x: int, y: int) -> None:

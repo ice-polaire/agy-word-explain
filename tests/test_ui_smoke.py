@@ -165,7 +165,7 @@ def test_no_graphics_drop_shadow_effect_and_quote_toggle_clean():
     popup.close_popup()
 
 
-def test_toolbar_settings_click_does_not_hide_toolbar():
+def test_toolbar_settings_click_hides_toolbar():
     _ensure_qapp()
     cfg = AppConfig()
     toolbar = FloatingToolbar(cfg.actions, theme="light")
@@ -177,16 +177,13 @@ def test_toolbar_settings_click_does_not_hide_toolbar():
 
     toolbar._on_settings_clicked()
     assert triggered == [True]
-    assert toolbar.isVisible()
-    toolbar.hide()
+    assert not toolbar.isVisible()
 
 
-def test_outside_click_keeps_open_during_settings_and_deletes_unkept_on_close(
+def test_outside_click_closes_unpinned_popup_and_deletes_unkept_on_close(
     tmp_path: Path, monkeypatch
 ):
     import time
-    from PySide6.QtCore import QPoint
-    from PySide6.QtGui import QCursor
     from agy_word_explain.agy_client import AgyReply
     from agy_word_explain.app import WordExplainApp
 
@@ -206,7 +203,6 @@ def test_outside_click_keeps_open_during_settings_and_deletes_unkept_on_close(
     monkeypatch.setattr(
         controller._client, "keep_in_agy", lambda cid: kept.append(cid)
     )
-    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: QPoint(10, 10)))
 
     controller._toolbar.move(400, 400)
     controller._toolbar.show()
@@ -226,23 +222,15 @@ def test_outside_click_keeps_open_during_settings_and_deletes_unkept_on_close(
     )
     controller._on_keep_in_agy("conv-kept")
 
-    # Opening settings must keep both toolbar and popup visible on outside clicks
-    controller.open_settings()
-    assert controller._settings_dialog is not None
-    controller._handle_outside_click(10, 10)
-    assert controller._toolbar.isVisible()
-    assert controller._popup.isVisible()
-
-    # Even right after closing settings, the short grace window prevents dismissal
-    controller._settings_dialog.reject()
-    controller._handle_outside_click(10, 10)
-    assert controller._toolbar.isVisible()
-    assert controller._popup.isVisible()
-
-    # Clicking outside after the grace window dismisses both and deletes unkept conv only
-    controller._settings_closed_at -= 1.0
+    # Pinned popup stays open on outside click while toolbar hides
+    controller._popup._pin_btn.setChecked(True)
     controller._handle_outside_click(10, 10)
     assert not controller._toolbar.isVisible()
+    assert controller._popup.isVisible()
+
+    # Unpinned popup closes immediately on outside click and deletes unkept conv only
+    controller._popup._pin_btn.setChecked(False)
+    controller._handle_outside_click(10, 10)
     assert not controller._popup.isVisible()
 
     deadline = time.monotonic() + 1.5
