@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -54,10 +54,13 @@ def clamp_to_screen(x: int, y: int, width: int, height: int, margin: int = 10) -
     if target_x < avail.left() + margin:
         target_x = avail.left() + margin
 
-    # Prefer placing slightly above the release point; flip below if near top edge
-    target_y = y - height - 12
+    # Prefer placing below the cursor so native selection popups above text stay unobstructed
+    target_y = y + 22
+    if target_y + height > avail.bottom() - margin:
+        # Leave extra vertical clearance above native mini-menus when flipping upward
+        target_y = y - height - 52
     if target_y < avail.top() + margin:
-        target_y = y + 16
+        target_y = avail.top() + margin
     if target_y + height > avail.bottom() - margin:
         target_y = avail.bottom() - height - margin
 
@@ -71,10 +74,20 @@ class FloatingToolbar(QWidget):
     copy_triggered = Signal()
     settings_triggered = Signal()
 
-    def __init__(self, actions: list[ActionItem], theme: str = "light") -> None:
+    def __init__(
+        self,
+        actions: list[ActionItem],
+        theme: str = "light",
+        auto_hide_ms: int = 2000,
+    ) -> None:
         super().__init__(None)
         self._actions: list[ActionItem] = []
         self._theme = theme
+        self._auto_hide_ms = max(0, int(auto_hide_ms))
+
+        self._auto_hide_timer = QTimer(self)
+        self._auto_hide_timer.setSingleShot(True)
+        self._auto_hide_timer.timeout.connect(self._on_auto_hide_timeout)
 
         self.setWindowFlags(
             Qt.WindowType.Tool
@@ -114,6 +127,21 @@ class FloatingToolbar(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         _apply_win32_no_activate(self)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._auto_hide_timer.stop()
+        super().enterEvent(event)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._auto_hide_timer.stop()
+        super().hideEvent(event)
+
+    def _on_auto_hide_timeout(self) -> None:
+        if not self.isVisible():
+            return
+        if self.underMouse() or self.frameGeometry().contains(QCursor.pos()):
+            return
+        self.hide()
 
     def apply_theme(self, theme: str) -> None:
         self._theme = theme
@@ -175,3 +203,5 @@ class FloatingToolbar(QWidget):
         self.move(pos)
         self.show()
         self.raise_()
+        if self._auto_hide_ms > 0:
+            self._auto_hide_timer.start(self._auto_hide_ms)

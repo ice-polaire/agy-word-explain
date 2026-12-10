@@ -240,3 +240,59 @@ def test_outside_click_closes_unpinned_popup_and_deletes_unkept_on_close(
     assert deleted == ["conv-unkept"]
     assert kept == ["conv-kept"]
     controller.shutdown()
+
+
+def test_clamp_to_screen_avoids_native_selection_popup_above_cursor():
+    from PySide6.QtGui import QGuiApplication
+    from agy_word_explain.ui.toolbar import clamp_to_screen
+
+    _ensure_qapp()
+    screen = QGuiApplication.primaryScreen()
+    assert screen is not None
+    avail = screen.availableGeometry()
+
+    mid_x = avail.left() + avail.width() // 2
+    mid_y = avail.top() + avail.height() // 2
+    width, height = 320, 48
+
+    normal_pos = clamp_to_screen(mid_x, mid_y, width, height)
+    assert normal_pos.y() >= mid_y + 20
+
+    bottom_y = avail.bottom() - 12
+    flipped_pos = clamp_to_screen(mid_x, bottom_y, width, height)
+    assert flipped_pos.y() + height <= bottom_y
+
+
+def test_toolbar_auto_hides_after_timeout_unless_hovered(monkeypatch):
+    import time
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QCursor, QEnterEvent
+    from PySide6.QtTest import QTest
+
+    qt_app = _ensure_qapp()
+    cfg = AppConfig()
+    toolbar = FloatingToolbar(cfg.actions, theme="light", auto_hide_ms=60)
+
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: QPoint(0, 0)))
+    toolbar.show_near(300, 300)
+    assert toolbar.isVisible()
+
+    deadline = time.monotonic() + 0.3
+    while time.monotonic() < deadline and toolbar.isVisible():
+        qt_app.processEvents()
+        QTest.qWait(15)
+    assert not toolbar.isVisible()
+
+    toolbar.show_near(300, 300)
+    assert toolbar.isVisible()
+    center = toolbar.frameGeometry().center()
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: center))
+    enter_evt = QEnterEvent(QPointF(10, 10), QPointF(10, 10), QPointF(center))
+    toolbar.enterEvent(enter_evt)
+
+    deadline2 = time.monotonic() + 0.16
+    while time.monotonic() < deadline2:
+        qt_app.processEvents()
+        QTest.qWait(15)
+    assert toolbar.isVisible()
+    toolbar.hide()
