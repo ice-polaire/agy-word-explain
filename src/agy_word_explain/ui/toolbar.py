@@ -132,6 +132,11 @@ class FloatingToolbar(QWidget):
         self._auto_hide_timer.stop()
         super().enterEvent(event)
 
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self.isVisible() and self._auto_hide_ms > 0:
+            self._auto_hide_timer.start(self._auto_hide_ms)
+        super().leaveEvent(event)
+
     def hideEvent(self, event) -> None:  # noqa: N802
         self._auto_hide_timer.stop()
         super().hideEvent(event)

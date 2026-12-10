@@ -265,7 +265,7 @@ def test_clamp_to_screen_avoids_native_selection_popup_above_cursor():
 
 def test_toolbar_auto_hides_after_timeout_unless_hovered(monkeypatch):
     import time
-    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtCore import QEvent, QPoint, QPointF
     from PySide6.QtGui import QCursor, QEnterEvent
     from PySide6.QtTest import QTest
 
@@ -295,4 +295,11 @@ def test_toolbar_auto_hides_after_timeout_unless_hovered(monkeypatch):
         qt_app.processEvents()
         QTest.qWait(15)
     assert toolbar.isVisible()
-    toolbar.hide()
+
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: QPoint(0, 0)))
+    toolbar.leaveEvent(QEvent(QEvent.Type.Leave))
+    deadline3 = time.monotonic() + 0.3
+    while time.monotonic() < deadline3 and toolbar.isVisible():
+        qt_app.processEvents()
+        QTest.qWait(15)
+    assert not toolbar.isVisible()
