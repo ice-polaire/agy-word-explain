@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
 import os
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -17,6 +19,141 @@ from .agy_client import AgyConnectionConfig
 from .config import default_config_path, load_config, save_config
 
 logger = logging.getLogger("agy_word_explain.mcp")
+
+
+def should_start_gui_supervisor(
+    argv: Sequence[str],
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """Return True when the MCP server should launch the GUI daemon subprocess.
+
+    In AGY >= hub-2.40.0, Stdio MCP processes may no longer receive
+    ``ANTIGRAVITY_LS_ADDRESS`` / ``ANTIGRAVITY_CSRF_TOKEN``. Starting a
+    credentialless GUI daemon from MCP would acquire the single-instance mutex
+    and block AGY's native plugin Sidecar from running.
+    """
+    if "--no-gui" in argv:
+        return False
+    if "--force-gui" in argv:
+        return True
+    source = env if env is not None else os.environ
+    ls_address = (source.get("ANTIGRAVITY_LS_ADDRESS") or "").strip()
+    csrf_token = (source.get("ANTIGRAVITY_CSRF_TOKEN") or "").strip()
+    return bool(ls_address and csrf_token)
+
+
+def default_daemon_status_path(config_path: Path | None = None) -> Path:
+    """Return the runtime status JSON path sibling to config.json."""
+    target = config_path or default_config_path()
+    return target.with_name("daemon_status.json")
+
+
+def is_pid_alive(pid: int) -> bool:
+    """Return True when the given OS process ID is still active."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes.wintypes as wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        process_query_limited_information = 0x1000
+        error_access_denied = 5
+        still_active = 259
+
+        handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+        if not handle:
+            return ctypes.get_last_error() == error_access_denied
+        try:
+            exit_code = wintypes.DWORD(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def write_daemon_status(
+    conn: AgyConnectionConfig,
+    *,
+    launch_source: str = "sidecar",
+    status_path: Path | None = None,
+    pid: int | None = None,
+) -> Path:
+    """Persist secret-free GUI daemon connection status for MCP diagnostics."""
+    target = status_path or default_daemon_status_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "pid": int(pid if pid is not None else os.getpid()),
+        "started_at": time.time(),
+        "launch_source": str(launch_source or "sidecar").strip() or "sidecar",
+        "agy_connected": bool(conn.is_configured),
+        "agy_status": conn.masked_status(),
+        "has_ls_address": bool(conn.ls_address),
+        "has_csrf_token": bool(conn.csrf_token),
+    }
+    tmp_path = target.with_suffix(".json.tmp")
+    tmp_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    tmp_path.replace(target)
+    return target
+
+
+def clear_daemon_status(
+    status_path: Path | None = None,
+    *,
+    expected_pid: int | None = None,
+) -> None:
+    """Remove daemon_status.json on clean shutdown if owned by expected_pid."""
+    target = status_path or default_daemon_status_path()
+    if not target.exists():
+        return
+    try:
+        if expected_pid is not None:
+            data = json.loads(target.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("pid") != expected_pid:
+                return
+        target.unlink()
+    except (OSError, json.JSONDecodeError):
+        return
+
+
+def read_live_daemon_status(status_path: Path | None = None) -> dict[str, Any] | None:
+    """Read daemon_status.json if present and referencing a still-alive process."""
+    target = status_path or default_daemon_status_path()
+    if not target.exists():
+        return None
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    pid = data.get("pid")
+    if not isinstance(pid, int) or not is_pid_alive(pid):
+        return None
+    return data
 
 
 def resolve_gui_python(python_exe: str | None = None) -> str:
@@ -103,12 +240,14 @@ class GuiDaemonSupervisor:
                 if self.run_sidecar_path.suffix.lower() == ".exe"
                 else [self.python_exe, str(self.run_sidecar_path)]
             )
+            child_env = os.environ.copy()
+            child_env["AGY_WORD_EXPLAIN_LAUNCH_SOURCE"] = "mcp_supervisor"
             proc = subprocess.Popen(
                 cmd,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                env=os.environ.copy(),
+                env=child_env,
                 creationflags=creationflags,
             )
             with self._lock:
@@ -283,9 +422,37 @@ class McpStdioServer:
                 if self._supervisor is not None
                 else {"daemon_running": False, "daemon_pid": None, "restart_count": 0}
             )
+            live_status = read_live_daemon_status(
+                default_daemon_status_path(self._config_path)
+            )
+            if sup["daemon_running"]:
+                daemon_mode = "mcp_supervisor"
+                agy_status = (
+                    str(live_status.get("agy_status"))
+                    if (
+                        live_status
+                        and live_status.get("pid") == sup["daemon_pid"]
+                        and live_status.get("agy_status")
+                    )
+                    else conn.masked_status()
+                )
+            elif live_status is not None:
+                sup["daemon_running"] = True
+                sup["daemon_pid"] = live_status["pid"]
+                daemon_mode = str(live_status.get("launch_source") or "sidecar")
+                agy_status = str(live_status.get("agy_status") or conn.masked_status())
+            else:
+                daemon_mode = "stopped"
+                agy_status = (
+                    conn.masked_status()
+                    if conn.is_configured
+                    else "MCP 进程未注入 AGY 会话凭据，等待 AGY 原生 Sidecar (agy-word-explain/word-explain-daemon) 启动"
+                )
+
             payload = {
                 **sup,
-                "agy_status": conn.masked_status(),
+                "daemon_mode": daemon_mode,
+                "agy_status": agy_status,
                 "enabled": cfg.enabled,
                 "auto_popup": cfg.auto_popup,
                 "hotkey": cfg.hotkey,

@@ -17,7 +17,12 @@ if not getattr(sys, "frozen", False):
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from agy_word_explain.agy_client import AgyConnectionConfig  # noqa: E402
 from agy_word_explain.app import WordExplainApp  # noqa: E402
+from agy_word_explain.mcp_server import (  # noqa: E402
+    clear_daemon_status,
+    write_daemon_status,
+)
 
 
 def resolve_log_dir() -> Path:
@@ -95,13 +100,20 @@ def main() -> int:
     logger = logging.getLogger("agy_word_explain")
 
     # Log only presence of AGY env var names, NEVER token values
-    ls_present = bool((os.environ.get("ANTIGRAVITY_LS_ADDRESS") or "").strip())
-    csrf_present = bool((os.environ.get("ANTIGRAVITY_CSRF_TOKEN") or "").strip())
+    conn = AgyConnectionConfig.from_env()
+    launch_source = (
+        os.environ.get("AGY_WORD_EXPLAIN_LAUNCH_SOURCE") or "sidecar"
+    ).strip() or "sidecar"
     logger.info(
-        "Starting agy-word-explain sidecar (ls_address=%s, csrf_token=%s)",
-        ls_present,
-        csrf_present,
+        "Starting agy-word-explain sidecar (source=%s, ls_address=%s, csrf_token=%s)",
+        launch_source,
+        bool(conn.ls_address),
+        bool(conn.csrf_token),
     )
+    try:
+        write_daemon_status(conn, launch_source=launch_source)
+    except Exception as exc:
+        logger.warning("Failed to write daemon_status.json: %s", exc)
 
     qt_app = QApplication(sys.argv)
     logo_path = _resolve_logo_path()
@@ -116,6 +128,7 @@ def main() -> int:
         return int(qt_app.exec())
     finally:
         controller.shutdown()
+        clear_daemon_status(expected_pid=os.getpid())
 
 
 if __name__ == "__main__":

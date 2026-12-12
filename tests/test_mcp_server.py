@@ -9,7 +9,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from agy_word_explain.mcp_server import GuiDaemonSupervisor, McpStdioServer
+from agy_word_explain.agy_client import AgyConnectionConfig
+from agy_word_explain.mcp_server import (
+    GuiDaemonSupervisor,
+    McpStdioServer,
+    clear_daemon_status,
+    default_daemon_status_path,
+    read_live_daemon_status,
+    should_start_gui_supervisor,
+    write_daemon_status,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -135,3 +144,102 @@ def test_gui_daemon_supervisor_launches_exe_directly_and_py_via_python(
     sup_py = GuiDaemonSupervisor(run_sidecar_path=py_path, python_exe=r"C:\Python\python.exe")
     sup_py._spawn_once()
     assert spawned_cmds[-1] == [sup_py.python_exe, str(py_path)]
+
+
+def test_should_start_gui_supervisor_respects_flags_and_credentials():
+    full_env = {
+        "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:54782",
+        "ANTIGRAVITY_CSRF_TOKEN": "token",
+    }
+    assert should_start_gui_supervisor([], full_env) is True
+    assert should_start_gui_supervisor([], {}) is False
+    assert should_start_gui_supervisor([], {"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:54782"}) is False
+    assert should_start_gui_supervisor(["--no-gui"], full_env) is False
+    assert should_start_gui_supervisor(["--force-gui"], {}) is True
+
+
+def test_daemon_status_write_read_and_clear_masks_secret(tmp_path: Path):
+    status_path = tmp_path / "daemon_status.json"
+    conn = AgyConnectionConfig(
+        ls_address="localhost:54782",
+        csrf_token="very-secret-csrf-token",
+        app_data_dir=tmp_path,
+    )
+    write_daemon_status(conn, launch_source="sidecar", status_path=status_path, pid=os.getpid())
+    raw_text = status_path.read_text(encoding="utf-8")
+    assert "very-secret-csrf-token" not in raw_text
+
+    live = read_live_daemon_status(status_path)
+    assert live is not None
+    assert live["pid"] == os.getpid()
+    assert live["launch_source"] == "sidecar"
+    assert live["agy_connected"] is True
+
+    # Non-matching expected_pid keeps the status file intact
+    clear_daemon_status(status_path, expected_pid=os.getpid() + 999999)
+    assert status_path.exists()
+
+    # Matching expected_pid removes the file
+    clear_daemon_status(status_path, expected_pid=os.getpid())
+    assert not status_path.exists()
+
+    # Dead / invalid PID is ignored by read_live_daemon_status
+    write_daemon_status(conn, launch_source="sidecar", status_path=status_path, pid=999999999)
+    assert read_live_daemon_status(status_path) is None
+
+
+def test_mcp_status_reports_native_sidecar_and_stopped_without_credentials(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    cfg_path = tmp_path / "config.json"
+    status_path = default_daemon_status_path(cfg_path)
+
+    server = McpStdioServer(
+        stdin=io.StringIO(""),
+        stdout=io.StringIO(),
+        supervisor=None,
+        config_path=cfg_path,
+        log_dir=tmp_path / "logs",
+    )
+
+    # Without daemon_status.json and without MCP credentials
+    stopped_resp = server.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "word_explain_status", "arguments": {}},
+        }
+    )
+    assert stopped_resp is not None
+    stopped_data = json.loads(stopped_resp["result"]["content"][0]["text"])
+    assert stopped_data["daemon_running"] is False
+    assert stopped_data["daemon_mode"] == "stopped"
+    assert "Sidecar" in stopped_data["agy_status"]
+
+    # With a live native Sidecar status file written
+    conn = AgyConnectionConfig(
+        ls_address="localhost:54782",
+        csrf_token="sidecar-secret-token",
+        app_data_dir=tmp_path,
+    )
+    write_daemon_status(conn, launch_source="sidecar", status_path=status_path, pid=os.getpid())
+
+    sidecar_resp = server.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "word_explain_status", "arguments": {}},
+        }
+    )
+    assert sidecar_resp is not None
+    sidecar_text = sidecar_resp["result"]["content"][0]["text"]
+    assert "sidecar-secret-token" not in sidecar_text
+    sidecar_data = json.loads(sidecar_text)
+    assert sidecar_data["daemon_running"] is True
+    assert sidecar_data["daemon_pid"] == os.getpid()
+    assert sidecar_data["daemon_mode"] == "sidecar"
+    assert sidecar_data["agy_status"] == "已连接 AGY 桌面端 (localhost:54782)"

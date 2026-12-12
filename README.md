@@ -2,7 +2,7 @@
 
 一款面向 Windows 桌面端的 **全局划词解释 Antigravity（AGY）插件**。
 
-- **零 CLI / 零额外登录 / 零 API Key**：打包为原生 AGY Plugin（内置 Stdio MCP Server 自动看护后台服务），只需在 AGY 中保持插件开启，每次启动 **Google Antigravity 2.0 桌面端**就会自动无黑框拉起划词服务，直接复用当前 AGY 桌面端登录态与模型配额。
+- **零 CLI / 零额外登录 / 零 API Key**：打包为原生 AGY Plugin，结合原生 Sidecar（`sidecars/word-explain-daemon/sidecar.json`，AGY `2.40+` 默认托管后台进程）与 Stdio MCP Server（`word_explain_status` / `word_explain_toggle`，并在旧版本 AGY 环境下自动兼容回退为 MCP 托管）。只需在 AGY 中保持插件开启，每次启动 **Google Antigravity 2.0 桌面端**就会自动无黑框拉起划词服务，直接复用当前 AGY 桌面端登录态与模型配额。
 - **全场景软件与浏览器取词**：默认无应用黑名单，支持**拖选、双击、三击、Shift+点击**以及全局快捷键 **`Alt+E`**，在浏览器、PDF、Office/WPS、编辑器、终端、聊天软件等桌面软件中均可稳定取词（UI Automation 优先 + 剪贴板多格式快照备份还原回退）。
 - **轻量专注的悬浮交互**：
   - 无焦点圆角悬浮工具条（解释 / 翻译 / 总结 / 代码解析 / 自定义按钮 / 一键复制原文 / 快速设置），优先显示在选区下方避免遮挡目标软件自带菜单，且连续 2 秒无鼠标悬停自动隐藏；
@@ -93,9 +93,11 @@ pip install pyinstaller
 
 1. **某些极少数软件划词后没有取到文本？**
    - 若目标软件以**管理员权限**运行而 AGY 以普通用户权限运行，受 Windows UIPI 安全隔离限制无法向高权限窗口读取选区或注入按键；可先普通 `Ctrl+C` 或在普通权限窗口使用。
-2. **如何清理以前遗留的临时划词会话？**
+2. **为什么升级 Antigravity 到 `2.40+` 后旧版本插件会提示未连接？**
+   - 从 Antigravity `hub-2.40.0` 起，Stdio MCP 子进程不再自动注入 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`；插件检测到 MCP 缺失会话凭据时会自动将后台守护权交还给 AGY 原生 Sidecar（`agy-word-explain/word-explain-daemon`），避免互斥锁抢占。升级插件代码后完全重启一次 Antigravity 桌面端即可恢复。
+3. **如何清理以前遗留的临时划词会话？**
    - 在悬浮工具条或卡片打开 `⚙ 设置 → 常规 → 临时会话处理方式`，确认选择 `关闭卡片时自动删除（零存储占用）`，并点击旁边的「清理旧临时会话」按钮即可。
-3. **如何卸载本机插件？**
+4. **如何卸载本机插件？**
    ```powershell
    .\scripts\uninstall.ps1
    ```

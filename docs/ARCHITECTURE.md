@@ -47,13 +47,13 @@ flowchart TB
 
 ## 2. AGY 桌面端零 CLI 集成机制
 
-为了实现“**启动 AGY 桌面端即用，无需安装或登录 `agy` CLI，也无需手开额外后台面板**”，插件采用 Antigravity 官方原生 **Plugin + Stdio MCP Server (`mcp_config.json`) + ConversationService** 组合：
+为了实现“**启动 AGY 桌面端即用，无需安装或登录 `agy` CLI，也无需手开额外后台面板**”，插件采用 Antigravity 官方原生 **Plugin + Native Sidecar (`sidecars/word-explain-daemon/sidecar.json`) + Stdio MCP Server (`mcp_config.json`) + ConversationService** 组合：
 
-1. **自动拉起与两种运行模式**：
-   - `install.ps1` 将 `plugin.json`、`assets/`、`skills/`、渲染后的 `mcp_config.json`（及兼容保留的 `sidecar.json`）部署到 `~/.gemini/config/plugins/agy-word-explain/`。
-   - **独立二进制模式**（`bin/`）：`mcp_config.json` 直接启动 `agy-word-explain-mcp.exe`，并由 `GuiDaemonSupervisor` 拉起同目录的 `agy-word-explain-daemon.exe`（免安装 Python）。
-   - **源码模式**：使用选定虚拟环境里的 `python.exe` 启动 `scripts/run_mcp_server.py`，再由 `GuiDaemonSupervisor` 使用无控制台 `pythonw.exe` 启动 `scripts/run_sidecar.py`。
-   - 两种模式均自动继承 AGY 注入的环境变量：`ANTIGRAVITY_LS_ADDRESS`、`ANTIGRAVITY_CSRF_TOKEN`、`ANTIGRAVITY_APP_DATA_DIR`、`ANTIGRAVITY_PROJECT_ID`（可选）。
+1. **自动拉起、双生命周期兼容与运行态透传**：
+   - `install.ps1` 将 `plugin.json`、`assets/`、`skills/`、渲染后的 `mcp_config.json` 与 `sidecars/word-explain-daemon/sidecar.json` 部署到 `~/.gemini/config/plugins/agy-word-explain/`。
+   - **AGY `hub-2.40.0+` 原生 Sidecar 模式（默认）**：`run_mcp_server.py` 启动前通过 `should_start_gui_supervisor()` 检查环境；当 MCP 进程未注入 `ANTIGRAVITY_LS_ADDRESS` / `ANTIGRAVITY_CSRF_TOKEN` 时，主动放弃拉起无凭据守护进程（避免抢占 `Local\AgyWordExplain_SingleInstance_Mutex`），改由 AGY 原生 Sidecar 托管 `run_sidecar.py` / `agy-word-explain-daemon.exe` 并自动注入会话凭据。`run_sidecar.py` 会向 `daemon_status.json` 原子写入脱敏运行态（PID、`launch_source`、`agy_status`，绝不落盘 CSRF token），供 MCP 工具 `word_explain_status` 实时查询，退出时按 `expected_pid` 清理。
+   - **旧版本 AGY 兼容模式（`--force-gui` 或 MCP 已注入凭据）**：`GuiDaemonSupervisor` 继续自动拉起并看护同目录 `agy-word-explain-daemon.exe`（独立二进制模式）或通过 `pythonw.exe` 启动 `scripts/run_sidecar.py`（源码模式）。
+   - 两种运行方式均自动继承 AGY 注入的环境变量：`ANTIGRAVITY_LS_ADDRESS`、`ANTIGRAVITY_CSRF_TOKEN`、`ANTIGRAVITY_APP_DATA_DIR`、`ANTIGRAVITY_PROJECT_ID`（可选）。
 2. **请求、临时会话清理与回复时序**：
 
 ```mermaid

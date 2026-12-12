@@ -14,7 +14,11 @@ if not getattr(sys, "frozen", False):
     if str(SRC_DIR) not in sys.path:
         sys.path.insert(0, str(SRC_DIR))
 
-from agy_word_explain.mcp_server import GuiDaemonSupervisor, McpStdioServer  # noqa: E402
+from agy_word_explain.mcp_server import (  # noqa: E402
+    GuiDaemonSupervisor,
+    McpStdioServer,
+    should_start_gui_supervisor,
+)
 
 
 def resolve_log_dir() -> Path:
@@ -61,7 +65,7 @@ def main() -> int:
     )
 
     supervisor: GuiDaemonSupervisor | None = None
-    if "--no-gui" not in sys.argv:
+    if should_start_gui_supervisor(sys.argv[1:], os.environ):
         daemon_target = (
             Path(sys.executable).resolve().parent / "agy-word-explain-daemon.exe"
             if getattr(sys, "frozen", False)
@@ -72,6 +76,10 @@ def main() -> int:
             python_exe=sys.executable,
         )
         supervisor.start()
+    elif "--no-gui" not in sys.argv:
+        logger.info(
+            "MCP env lacks ANTIGRAVITY_LS_ADDRESS/ANTIGRAVITY_CSRF_TOKEN; deferring GUI daemon lifecycle to AGY native Sidecar (agy-word-explain/word-explain-daemon)."
+        )
 
     server = McpStdioServer(
         stdin=sys.stdin,
